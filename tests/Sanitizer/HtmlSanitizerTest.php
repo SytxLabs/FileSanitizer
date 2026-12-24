@@ -505,4 +505,37 @@ final class HtmlSanitizerTest extends TestCase
     {
         return (string) file_get_contents($path);
     }
+
+    public function testWhitespaceEntitiesCannotHideAScheme(): void
+    {
+        foreach (['java&#9;script:alert(1)', 'java&Tab;script:alert(1)', 'java&NewLine;script:alert(1)', "\x1Fjavascript:alert(1)"] as $url) {
+            [$input, $output] = $this->write('<a href="' . $url . '">x</a>');
+
+            (new HtmlSanitizer(new FileChunker($input), new FileWriter($output)))->sanitize($input, $output);
+
+            self::assertSame('<a>x</a>', $this->contents($output), $url);
+        }
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function commentProvider(): array
+    {
+        return [
+            'abrupt close' => ['<!--><img src="x" onwheel="alert(1)">', '<img src="x">'],
+            'abrupt close with dash' => ['<!---><img src="x" onwheel="alert(1)">', '<img src="x">'],
+            'bang close' => ['<!--a--!><img src="x" onwheel="alert(1)">', '<!--a--><img src="x">'],
+        ];
+    }
+
+    /** @dataProvider commentProvider */
+    public function testMarkupAfterACommentABrowserClosesEarlyIsSanitized(string $html, string $expected): void
+    {
+        foreach ([1, 7, 1048576] as $bufferSize) {
+            [$input, $output] = $this->write($html);
+
+            (new HtmlSanitizer(new FileChunker($input), new FileWriter($output), ['bufferSize' => $bufferSize]))->sanitize($input, $output);
+
+            self::assertSame($expected, $this->contents($output));
+        }
+    }
 }

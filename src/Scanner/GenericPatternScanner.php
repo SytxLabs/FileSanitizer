@@ -9,6 +9,7 @@ use SytxLabs\FileSanitizer\Dto\Issue;
 use SytxLabs\FileSanitizer\Dto\ScanReport;
 use SytxLabs\FileSanitizer\Enums\IssueSeverity;
 use SytxLabs\FileSanitizer\Stream\ChunkedIoTrait;
+use SytxLabs\FileSanitizer\Support\MarkupPolicy;
 
 final class GenericPatternScanner implements ScannerInterface
 {
@@ -18,7 +19,6 @@ final class GenericPatternScanner implements ScannerInterface
 
     private const PATTERNS = [
         'xss_script_tag' => '/<\s*script\b/i',
-        'xss_javascript_url' => '/javascript\s*:/i',
         'xss_data_html' => '/data\s*:\s*text\/html/i',
         'xss_inline_handler' => '/on(?:load|error|click|mouseover|focus|submit|pointerdown)\s*=/i',
         'xss_eval' => '/\beval\s*\(/i',
@@ -50,7 +50,8 @@ final class GenericPatternScanner implements ScannerInterface
         }
         $this->stream->rewind();
         $size = $this->stream->size();
-        $found = $this->scanRangeForPatterns($this->stream, $size === false ? PHP_INT_MAX : $size, self::PATTERNS, overlap: self::OVERLAP);
+        $patterns = [...self::PATTERNS, 'xss_javascript_url' => MarkupPolicy::javascriptUrlPattern()];
+        $found = $this->scanRangeForPatterns($this->stream, $size === false ? PHP_INT_MAX : $size, $patterns, overlap: self::OVERLAP);
         return $found === [] ? ScanReport::clean() : ScanReport::unsafe(array_map(static fn (string $code): Issue => new Issue($code, sprintf('Suspicious pattern detected: %s', $code), IssueSeverity::Error), $found));
     }
 }

@@ -10,12 +10,14 @@ use SytxLabs\FileSanitizer\Dto\SanitizeReport;
 use SytxLabs\FileSanitizer\Enums\IssueSeverity;
 use SytxLabs\FileSanitizer\Stream\FileChunker;
 use SytxLabs\FileSanitizer\Stream\FileWriter;
+use SytxLabs\FileSanitizer\Support\MarkupPolicy;
 
 final class HtmlSanitizer implements SanitizerInterface
 {
     private const ALLOWED_TAGS = ['html', 'head', 'body', 'title', 'meta', 'div', 'span', 'p', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 'small', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'a', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
     private const GLOBAL_ATTRIBUTES = ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'aria-hidden', 'role'];
     private const URL_ATTRIBUTES = ['href', 'src'];
+    private const ALLOWED_URL_SCHEMES = ['http', 'https', 'mailto', 'tel', 'ftp'];
     private const VOID_ELEMENTS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
     private const RAWTEXT_ELEMENTS = ['script', 'style'];
     private const TAG_NAME_STOP_CHARS = [' ', "\t", "\n", "\r", '/', '>'];
@@ -214,16 +216,23 @@ final class HtmlSanitizer implements SanitizerInterface
     private function consumeMarkupDeclaration(string $buffer, int $pos, int $len, bool $eof, OutputInterface $writer): ?int
     {
         if (substr($buffer, $pos, 4) === '<!--') {
-            $endIdx = strpos($buffer, '-->', $pos + 4);
-            if ($endIdx === false) {
+            if ($len < $pos + 6 && !$eof) {
+                return null;
+            }
+            // Browsers treat <!--> and <!---> as complete, empty comments and also accept --!> as
+            // the end marker; anything after that point has to be sanitized as regular markup.
+            if (preg_match('/\G<!--(?:-?>)/', $buffer, $m, 0, $pos) === 1) {
+                return $pos + strlen($m[0]);
+            }
+            if (preg_match('/--!?>/', $buffer, $m, PREG_OFFSET_CAPTURE, $pos + 4) !== 1) {
                 if (!$eof) {
                     return null;
                 }
                 $writer->write('<!--' . substr($buffer, $pos + 4) . '-->');
                 return $len;
             }
-            $writer->write(substr($buffer, $pos, $endIdx + 3 - $pos));
-            return $endIdx + 3;
+            $writer->write(substr($buffer, $pos, $m[0][1] - $pos) . '-->');
+            return $m[0][1] + strlen($m[0][0]);
         }
         if ($len < $pos + 4 && !$eof) {
             return null;
@@ -477,17 +486,16 @@ final class HtmlSanitizer implements SanitizerInterface
 
     private function isSafeUrl(string $value, bool $allowImageDataUri): bool
     {
-        $value = trim(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-        if ($value === '' || str_starts_with($value, '#') || str_starts_with($value, '/') || ($allowImageDataUri && preg_match('#^data:image/(?:png|gif|jpeg|webp);base64,#i', $value) === 1)) {
+        if ($allowImageDataUri && preg_match('#^data:image/(?:png|gif|jpeg|webp);base64,#i', MarkupPolicy::normalizeUrl($value)) === 1) {
             return true;
         }
-        return (preg_match('#^(?:https?|mailto|tel):#i', $value) === 1) || !preg_match('#^(?:javascript|data|vbscript|file):#i', $value);
+        return MarkupPolicy::hasAllowedScheme($value, self::ALLOWED_URL_SCHEMES);
     }
 
     private function sanitizeStyle(string $style): ?string
     {
         $decoded = html_entity_decode($style, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        if (preg_match('/(?:expression\s*\(|@import\b|url\s*\(|behavior\s*:|-moz-binding\s*:)/i', $decoded) === 1) {
+        if (MarkupPolicy::hasDangerousCss($decoded)) {
             return null;
         }
         return trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $decoded) ?? $decoded);

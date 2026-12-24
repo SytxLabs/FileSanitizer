@@ -292,4 +292,23 @@ final class FileSanitizerTest extends TestCase
         $sanitizer->supportsFlag = $supports;
         return $sanitizer;
     }
+
+    public function testObfuscatedPayloadsAreReportedByTheScan(): void
+    {
+        $dir = sys_get_temp_dir() . '/fsz_obf_' . bin2hex(random_bytes(6));
+        mkdir($dir);
+        $files = [
+            'a.svg' => '<svg xmlns="http://www.w3.org/2000/svg"><a href="java&#9;script:alert(1)"><text>x</text></a></svg>',
+            'a.html' => '<html><body><a href="java&Tab;script:alert(1)">x</a></body></html>',
+            'a.pdf' => "%PDF-1.4\n1 0 obj << /J#53 (app.beep) >> endobj\n%%EOF",
+            'b.pdf' => "%PDF-1.4\n1 0 obj << /Filter /FlateDecode >> stream\n" . gzcompress('<< /S /J#61vaScript >>') . "\nendstream endobj\n%%EOF",
+        ];
+        foreach ($files as $name => $content) {
+            file_put_contents($dir . '/' . $name, $content);
+            $safe = (new FileSanitizer())->scan($dir . '/' . $name)->safe;
+            unlink($dir . '/' . $name);
+            self::assertFalse($safe, $name);
+        }
+        rmdir($dir);
+    }
 }

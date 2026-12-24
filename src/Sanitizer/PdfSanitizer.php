@@ -23,8 +23,14 @@ final class PdfSanitizer implements SanitizerInterface
 {
     use ChunkedIoTrait;
 
-    private const RAW_ACTIVE_CONTENT_PATTERN = '/\/JavaScript\b|\/JS\b|\/OpenAction\b|\/AA\b/i';
-    private const DECODED_ACTIVE_CONTENT_PATTERN = '/\/JavaScript\b|\/JS\b|\/OpenAction\b|\/AA\b|<\s*script\b|javascript\s*:/i';
+    // PDF names may spell any character as #xx, so /J#61vaScript is the same name as /JavaScript.
+    private const NAME_JAVASCRIPT = '\/(?:J|#4A)(?:a|#61)(?:v|#76)(?:a|#61)(?:S|#53)(?:c|#63)(?:r|#72)(?:i|#69)(?:p|#70)(?:t|#74)\b';
+    private const NAME_JS = '\/(?:J|#4A)(?:S|#53)\b';
+    private const NAME_OPEN_ACTION = '\/(?:O|#4F)(?:p|#70)(?:e|#65)(?:n|#6E)(?:A|#41)(?:c|#63)(?:t|#74)(?:i|#69)(?:o|#6F)(?:n|#6E)\b';
+    private const NAME_AA = '\/(?:A|#41)(?:A|#41)\b';
+    private const ACTIVE_NAMES = self::NAME_JAVASCRIPT . '|' . self::NAME_JS . '|' . self::NAME_OPEN_ACTION . '|' . self::NAME_AA;
+    private const RAW_ACTIVE_CONTENT_PATTERN = '/' . self::ACTIVE_NAMES . '/i';
+    private const DECODED_ACTIVE_CONTENT_PATTERN = '/' . self::ACTIVE_NAMES . '|<\s*script\b|javascript\s*:/i';
     private const STREAM_KEYWORD_PATTERN = '/(?<![A-Za-z])stream[ \t\f\x00]*(\r\n|\r|\n)/';
     private const LOOKBEHIND = 4096;
 
@@ -81,10 +87,10 @@ final class PdfSanitizer implements SanitizerInterface
         }
 
         if ($hadActiveContent) {
-            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/\/OpenAction\s+(?:\d+\s+\d+\s+R|<<.*?>>|\[.*?\])/is', ['#\/OpenAction\b#i'], $changed);
-            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/\/AA\s*<<.*?>>/is', ['#\/AA\b#i'], $changed);
-            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/\/JavaScript\s+(?:\d+\s+\d+\s+R|\(.*?\)|<<.*?>>)/is', ['#\/JavaScript\b#i'], $changed);
-            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/\/JS\s+(?:\(.*?\)|<.*?>|\d+\s+\d+\s+R)/is', ['#\/JS\b#i'], $changed, '/JS ()');
+            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/' . self::NAME_OPEN_ACTION . '\s*(?:\d+\s+\d+\s+R|<<.*?>>|\[.*?\])/is', ['/' . self::NAME_OPEN_ACTION . '/i'], $changed);
+            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/' . self::NAME_AA . '\s*<<.*?>>/is', ['/' . self::NAME_AA . '/i'], $changed);
+            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/' . self::NAME_JAVASCRIPT . '\s*(?:\d+\s+\d+\s+R|\(.*?\)|<<.*?>>)/is', ['/' . self::NAME_JAVASCRIPT . '/i'], $changed);
+            $currentPath = $this->applySubstitution($currentPath, $tempFiles, '/' . self::NAME_JS . '\s*(?:(\((?:[^()\\\\]++|\\\\.|(?1))*+\))|\(.*?\)|<.*?>|\d+\s+\d+\s+R)/is', ['/' . self::NAME_JS . '/i'], $changed, '/JS ()');
             $issues[] = new Issue('pdf_active_content_removed', 'PDF contained active-content markers; best-effort cleanup removed common action and JavaScript references.', IssueSeverity::Warning);
         }
 

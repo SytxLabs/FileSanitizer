@@ -257,9 +257,10 @@ Highlights:
 
 * removes `script`, `iframe`, `object`, `embed`, `form`, and other disallowed elements
 * removes all `on*` event handlers
-* removes `javascript:`, `vbscript:`, `file:`, and unsafe `data:` URLs
+* keeps only URLs with an allowed scheme (HTML: `http`, `https`, `mailto`, `tel`, `ftp`; SVG: `mailto`, `tel`) or no scheme at all, after removing the whitespace and control characters browsers ignore; this drops `javascript:`, `vbscript:`, `file:`, and unsafe `data:` URLs
+* removes protocol-relative `//host` URLs and external `url()` references in presentation attributes such as `fill` from SVG
 * removes hostile CSS such as `expression()`, `@import`, `url()`, `behavior:`, and `-moz-binding`
-* removes SVG active content such as `script`, `foreignObject`, animation elements, external media, `image`, and `use`
+* removes SVG active content such as `script`, `foreignObject`, animation elements, external media, `image`, `feImage`, and `use`
 
 ## Audio support
 

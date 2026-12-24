@@ -438,4 +438,42 @@ final class SvgSanitizerTest extends TestCase
     {
         return (string) file_get_contents($path);
     }
+
+    /** @return array<string, array{0: string}> */
+    public static function bypassProvider(): array
+    {
+        return [
+            'tab entity in scheme' => ['<a href="java&#9;script:alert(1)">x</a>'],
+            'newline entity in scheme' => ['<a href="java&#10;script:alert(1)">x</a>'],
+            'xlink bound to another prefix' => ['<a x:href="javascript:alert(1)">x</a>'],
+            'feImage' => ['<feImage href="//evil.test/a.png"/>'],
+            'prefixed feImage' => ['<svg:feImage href="a.png"/>'],
+            'protocol-relative href' => ['<a href="//evil.test/a">x</a>'],
+            'external paint server' => ['<rect fill="url(//evil.test/a.svg#p)"/>'],
+            'escaped url() in style' => ['<rect style="fill:u\72l(//evil.test/a)"/>'],
+            'XHTML formaction' => ['<h:button formaction="javascript:alert(1)">x</h:button>'],
+            'invalid attribute name' => ["<rect \fonwheel=\"evil.test\"/>"],
+            'comment that HTML ends early' => ['<!--><img src=evil.test onwheel=alert(1)>-->'],
+        ];
+    }
+
+    /** @dataProvider bypassProvider */
+    public function testKnownBypassesAreRemoved(string $payload): void
+    {
+        [$input, $output] = $this->write('<svg>' . $payload . '</svg>');
+
+        (new SvgSanitizer(new FileChunker($input), new FileWriter($output)))->sanitize($input, $output);
+
+        self::assertDoesNotMatchRegularExpression('/href|script:|evil|alert|feImage/i', $this->contents($output));
+    }
+
+    public function testLocalReferencesAreKept(): void
+    {
+        $svg = '<svg xmlns:href="urn:x"><rect fill="url(#g)" filter="url(\'#f\')"/><a xlink:href="#a">x</a></svg>';
+        [$input, $output] = $this->write($svg);
+
+        (new SvgSanitizer(new FileChunker($input), new FileWriter($output)))->sanitize($input, $output);
+
+        self::assertSame(str_replace("'", '&apos;', $svg), $this->contents($output));
+    }
 }

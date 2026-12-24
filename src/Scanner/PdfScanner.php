@@ -25,6 +25,7 @@ final class PdfScanner implements ScannerInterface
 
     private const PDF_PATTERNS = [
         'pdf_javascript' => '/\/JavaScript\b/',
+        'pdf_js_action' => '/\/JS\s*(?:\(|<|\d+\s+\d+\s+R\b)/',
         'pdf_launch_action' => '/\/Launch\b/',
         'pdf_additional_actions' => '/\/AA\s*<</',
         'pdf_encrypted' => '/\/Encrypt\b/',
@@ -366,7 +367,7 @@ final class PdfScanner implements ScannerInterface
     /** @param array<string, Issue> $found */
     private function matchDecoded(array &$found, string $text): void
     {
-        $this->runPatterns($found, $text, self::PDF_PATTERNS);
+        $this->matchRaw($found, $text);
         $this->runPatterns($found, $text, self::DECODED_MARKUP_PATTERNS);
     }
 

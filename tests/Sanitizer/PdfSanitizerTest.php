@@ -495,4 +495,20 @@ class PdfSanitizerTest extends TestCase
             }
         };
     }
+
+    public function testHexEscapedActionNamesAreDetectedAndRemoved(): void
+    {
+        $input = $this->tempDir . '/hex.pdf';
+        $output = $this->tempDir . '/hex-out.pdf';
+        file_put_contents($input, "%PDF-1.4\n1 0 obj << /Open#41ction 2 0 R /#41A<</O 2 0 R>> >> endobj\n2 0 obj << /S /J#61vaScript /J#53(f\\(1\\);evil(2)) >> endobj\n%%EOF");
+
+        (new PdfSanitizer(new FileChunker($input), new FileWriter($output)))->sanitize($input, $output, true);
+        $clean = (string) file_get_contents($output);
+        self::assertStringNotContainsString('ction', $clean);
+        self::assertStringNotContainsString('#41', $clean);
+        self::assertStringContainsString('/JS () >>', $clean);
+
+        $this->expectException(RuntimeException::class);
+        (new PdfSanitizer(new FileChunker($input), new FileWriter($output)))->sanitize($input, $output);
+    }
 }

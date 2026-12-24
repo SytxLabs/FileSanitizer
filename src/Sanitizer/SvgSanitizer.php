@@ -10,16 +10,26 @@ use SytxLabs\FileSanitizer\Dto\SanitizeReport;
 use SytxLabs\FileSanitizer\Enums\IssueSeverity;
 use SytxLabs\FileSanitizer\Stream\FileChunker;
 use SytxLabs\FileSanitizer\Stream\FileWriter;
+use SytxLabs\FileSanitizer\Support\MarkupPolicy;
 
 final class SvgSanitizer implements SanitizerInterface
 {
     private const DISALLOWED_ELEMENTS = [
         'script', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video',
         'animate', 'animatemotion', 'animatetransform', 'set', 'discard',
-        'metadata', 'desc', 'title', 'style', 'link', 'image', 'use',
+        'metadata', 'desc', 'title', 'style', 'link', 'image', 'use', 'feimage',
+        // XHTML elements that load, submit or redirect when embedded in an SVG
+        'meta', 'base', 'form', 'input', 'button', 'img', 'picture', 'source', 'frame',
     ];
 
-    private const URL_ATTRIBUTES = ['href', 'xlink:href', 'src'];
+    /** Compared by local name, because any prefix can be bound to the XLink namespace. */
+    private const URL_ATTRIBUTES = ['href', 'src', 'action', 'formaction'];
+    private const ALLOWED_URL_SCHEMES = ['mailto', 'tel'];
+    private const CSS_REFERENCE_ATTRIBUTES = [
+        'fill', 'stroke', 'filter', 'mask', 'mask-image', 'clip-path', 'cursor',
+        'marker', 'marker-start', 'marker-mid', 'marker-end',
+    ];
+    private const XML_NAME_PATTERN = '/^[A-Za-z_:\x80-\xFF][A-Za-z0-9_:.\-\x80-\xFF]*$/D';
     private const NAME_STOP_CHARS = [' ', "\t", "\n", "\r", '/', '>'];
     private const WHITESPACE_CHARS = [' ', "\t", "\n", "\r"];
 
@@ -195,8 +205,12 @@ final class SvgSanitizer implements SanitizerInterface
             }
             return $len;
         }
-        if ($skipDepth === 0 && $stack !== []) {
-            $writer->write(substr($buffer, $pos, $endIdx + 3 - $pos));
+        $comment = substr($buffer, $pos, $endIdx + 3 - $pos);
+        // An HTML parser ends these comments earlier than an XML parser, which would expose the
+        // rest of the comment as markup when the SVG is inlined into a page.
+        $endsEarlyInHtml = preg_match('/^<!--(?:-?>)|--!>/', $comment) === 1;
+        if ($skipDepth === 0 && $stack !== [] && !$endsEarlyInHtml) {
+            $writer->write($comment);
         }
         return $endIdx + 3;
     }
@@ -310,7 +324,7 @@ final class SvgSanitizer implements SanitizerInterface
         }
 
         $colonPos = strrpos($tagName, ':');
-        if (in_array(strtolower($colonPos === false ? $tagName : substr($tagName, $colonPos + 1)), self::DISALLOWED_ELEMENTS, true)) {
+        if (preg_match(self::XML_NAME_PATTERN, $tagName) !== 1 || in_array(strtolower($colonPos === false ? $tagName : substr($tagName, $colonPos + 1)), self::DISALLOWED_ELEMENTS, true)) {
             $removed++;
             if (!$selfClosing) {
                 $skipDepth = 1;
@@ -322,17 +336,22 @@ final class SvgSanitizer implements SanitizerInterface
         foreach ($rawAttrs as [$rawName, $rawValue]) {
             $lname = strtolower($rawName);
             $decoded = $this->decodeValue($rawValue);
-            $checkValue = trim($decoded);
+            $attrColonPos = strrpos($lname, ':');
+            $localName = $attrColonPos === false ? $lname : substr($lname, $attrColonPos + 1);
 
-            if (str_starts_with($lname, 'on')) {
+            if (str_starts_with($lname, 'on') || preg_match(self::XML_NAME_PATTERN, $rawName) !== 1) {
                 $removed++;
                 continue;
             }
-            if (in_array($lname, self::URL_ATTRIBUTES, true) && !($checkValue === '' || str_starts_with($checkValue, '#') || (preg_match('#^(?:https?|data|javascript|vbscript|file):#i', $checkValue) !== 1))) {
+            if (!str_starts_with($lname, 'xmlns:') && in_array($localName, self::URL_ATTRIBUTES, true) && (MarkupPolicy::isProtocolRelative($decoded) || !MarkupPolicy::hasAllowedScheme($decoded, self::ALLOWED_URL_SCHEMES))) {
                 $removed++;
                 continue;
             }
-            if ($lname === 'style' && preg_match('/(?:expression\s*\(|@import\b|url\s*\(|behavior\s*:|-moz-binding\s*:)/i', $checkValue) === 1) {
+            if (in_array($lname, self::CSS_REFERENCE_ATTRIBUTES, true) && MarkupPolicy::hasExternalCssReference($decoded)) {
+                $removed++;
+                continue;
+            }
+            if ($lname === 'style' && MarkupPolicy::hasDangerousCss($decoded)) {
                 $removed++;
                 continue;
             }
