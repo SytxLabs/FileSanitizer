@@ -6,10 +6,10 @@ FileSanitizer exists to make untrusted file uploads safer, so security issues in
 
 | Version | Supported          |
 |---------|--------------------|
-| 1.x.x   | :white_check_mark: |
+| 1.x.x   | :x:                |
 | 2.x.x   | :white_check_mark: |
 
-Only the latest 1.x release is actively supported with security fixes. Please upgrade to the latest version before reporting an issue, and mention the exact version (and PHP version) you tested against.
+Only the latest 2.x release is actively supported with security fixes. Please upgrade to the latest version before reporting an issue, and mention the exact version (and PHP version) you tested against.
 
 ## Reporting a Vulnerability
 
