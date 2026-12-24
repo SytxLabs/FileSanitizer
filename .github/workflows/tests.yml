@@ -30,6 +30,10 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
 
+      # Pint has no installable release for PHP 8.1 anymore and is only needed by the code style job
+      - name: Remove code style tooling
+        run: composer remove --dev portavice/laravel-pint-config --no-update --no-interaction
+
       - name: Install
         run: composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction
 

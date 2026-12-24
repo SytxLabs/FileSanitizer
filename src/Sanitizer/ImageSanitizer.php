@@ -99,7 +99,6 @@ final class ImageSanitizer implements SanitizerInterface
             IMAGETYPE_PNG => imagepng($image, $outputPath),
             IMAGETYPE_GIF => imagegif($image, $outputPath),
             IMAGETYPE_WEBP => function_exists('imagewebp') && imagewebp($image, $outputPath),
-            default => false,
         };
 
         if ($success !== true) {

@@ -19,5 +19,8 @@ jobs:
       - name: Install
         run: composer install --prefer-dist --no-interaction
 
+      - name: Check dependencies for known vulnerabilities
+        run: composer audit
+
       - name: PHPStan
         run: composer stan

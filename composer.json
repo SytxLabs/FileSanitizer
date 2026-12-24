@@ -33,8 +33,7 @@
   "require-dev": {
     "phpstan/phpstan": "^2.0",
     "phpunit/phpunit": "^9",
-    "portavice/laravel-pint-config": "^2.0",
-    "roave/security-advisories": "dev-latest"
+    "portavice/laravel-pint-config": "^2.0"
   },
   "suggest": {
      "ext-zlib": "Required for Decoding compressed files."
